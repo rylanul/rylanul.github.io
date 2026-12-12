@@ -586,7 +586,7 @@
     // =========================================================================
     // 1. CONSTANTS & STATIC DATA
     // =========================================================================
-    const STORAGE_KEY = 'cadence_techo_v8';
+    const STORAGE_KEY = 'cadence_techo_v7';
     const BASE_DATE_MS = new Date('2026-12-11T12:00:00').getTime();
 
     const ARCH_QUOTES = [
@@ -650,7 +650,7 @@
           { id: 'meal1', label: 'Quick Meal 1 (30–35g protein)', done: false },
           { id: 'main', label: 'Main Balanced Meal (45–55g protein)', done: false },
           { id: 'shake', label: 'Protein Shake + 5g Creatine (with milk)', done: false },
-          { id: 'carbs', label: 'Pre-Run Quick Carbs (banana / rice cakes)', done: false }
+          { id: 'carbs', label: 'Pre-Run / Pre-Lift Quick Carbs (banana / rice cakes)', done: false }
         ],
 
         leisure: {
@@ -789,6 +789,7 @@
         fitness: {
           selectedSplit: 'A',
           easyRunDone: false,
+          gymTiming: 'auto', // 'auto' (unlocks Wk 5) | 'morning' | 'post'
           splits: {
             A: [
               { id: 'a1', name: 'Barbell Back Squat', target: '3 × 6–8', weight: '95', reps: '8', sets: [false, false, false] },
@@ -971,6 +972,12 @@
       const activeBook = getActiveReadingBook();
       const nextYt = state.youtube.steps.find(s => !s.done);
       const nextMv = state.musicVideo.milestones.find(m => !m.done);
+      const gymTiming = state.fitness.gymTiming || 'auto';
+
+      // Determine if Work Day gym happens in the morning (0 min travel — building gym)
+      const isMorningWorkGym =
+        gymTiming === 'morning' ||
+        (gymTiming === 'auto' && wakeMins <= 8 * 60 + 45);
 
       const blocks = [];
       let cursor = wakeMins;
@@ -978,36 +985,59 @@
       blocks.push({
         time: cursor,
         title: `Wake Up · Sleep Ramp Week ${state.sleepWeek}`,
-        subtitle: `Target bedtime ~${formatMins(wakeMins - 8 * 60)} · Hydrate + sunlight`,
+        subtitle: `Target bedtime ~${formatMins(wakeMins - 8 * 60)} · Hydrate + sunlight${gymOn && (!day.isWork || isMorningWorkGym) ? ' + quick carbs (banana / rice cakes)' : ''}`,
         tag: 'SLEEP',
         accent: 'crimson'
       });
-      cursor += 20;
-
-      if (wakeMins <= 9 * 60 + 15) {
-        const codeMins = socialFlex ? 10 : (isLow ? Math.max(20, state.priorities.coding.targetMins - 15) : state.priorities.coding.targetMins);
-        blocks.push({
-          time: cursor,
-          title: socialFlex ? 'Morning HTML Micro-Streak (10m)' : `Morning HTML Coding (${codeMins}m) ★ Unlocked`,
-          subtitle: socialFlex ? `Social/Flex Day — quick keep-alive · ${activeCode}` : activeCode,
-          tag: socialFlex ? 'MICRO' : 'CODE',
-          accent: 'indigo'
-        });
-        cursor += codeMins + 10;
-      }
+      cursor += 15;
 
       if (day.isWork) {
         const shiftStart = parseTimeToMins(state.schedule.shiftStart);
         const shiftEnd = parseTimeToMins(state.schedule.shiftEnd);
         const commute = state.schedule.commuteMins;
 
-        blocks.push({
-          time: Math.max(cursor, shiftStart - commute - 20),
-          title: 'Quick Meal 1 + Commute to Work',
-          subtitle: `30–35g protein · ${commute}m transit · Japanese audio/apps on commute`,
-          tag: 'JP / FUEL',
-          accent: 'teal'
-        });
+        if (gymOn && isMorningWorkGym) {
+          // Morning Building Gym Lift Unlocked (Weeks 5–6 or Always Morning)
+          blocks.push({
+            time: cursor,
+            title: `Gym (Full Body ${state.fitness.selectedSplit}) · 45m Tight Lift`,
+            subtitle: 'Downstairs in building gym · Keep Easy Run for Days Off or optional post-work',
+            tag: 'FITNESS',
+            accent: 'matcha',
+            gymBadge: 'MORNING LIFT UNLOCKED',
+            gymNote: 'Building Gym · Morning (Empty)'
+          });
+          cursor += 45;
+
+          blocks.push({
+            time: Math.max(cursor, shiftStart - commute - 25),
+            title: 'Shower Upstairs + Shake/Creatine + Quick Meal 1',
+            subtitle: `30–35g protein · Head out at ${formatMins(shiftStart - commute)} (${commute}m commute · JP audio/apps)`,
+            tag: 'JP / FUEL',
+            accent: 'teal'
+          });
+        } else {
+          // Weeks 1–4 (or Post-Shift setting): use unlocked morning window for HTML/JP
+          if (wakeMins <= 9 * 60 + 15) {
+            const codeMins = socialFlex ? 10 : Math.min(35, state.priorities.coding.targetMins);
+            blocks.push({
+              time: cursor,
+              title: socialFlex ? 'Morning HTML Micro-Streak (10m)' : `Morning HTML Coding (${codeMins}m) ★ Unlocked`,
+              subtitle: socialFlex ? `Social/Flex Day — quick keep-alive · ${activeCode}` : activeCode,
+              tag: socialFlex ? 'MICRO' : 'CODE',
+              accent: 'indigo'
+            });
+            cursor += codeMins + 10;
+          }
+
+          blocks.push({
+            time: Math.max(cursor, shiftStart - commute - 15),
+            title: 'Quick Meal 1 + Commute to Work',
+            subtitle: `30–35g protein · ${commute}m transit · Japanese audio/apps on commute`,
+            tag: 'JP / FUEL',
+            accent: 'teal'
+          });
+        }
 
         blocks.push({
           time: shiftStart,
@@ -1019,15 +1049,16 @@
 
         cursor = shiftEnd + commute;
 
-        if (gymOn) {
+        if (gymOn && !isMorningWorkGym) {
           blocks.push({
             time: cursor,
-            title: `Gym (Full Body ${state.fitness.selectedSplit}) + Easy Zone 2 Run`,
-            subtitle: isLow ? 'Low-energy mode: lighter sets + 15m easy jog' : 'Lift first, quick carbs, then easy conversational run',
+            title: `Gym (Full Body ${state.fitness.selectedSplit}) · 45m Tight Lift`,
+            subtitle: isLow ? 'Low-energy mode: lighter sets · No caffeine post-shift' : 'Post-rush building gym · Skip caffeine so sleep stays protected',
             tag: 'FITNESS',
-            accent: 'matcha'
+            accent: 'matcha',
+            gymNote: gymTiming === 'auto' ? 'Building Gym · Post-Shift (Unlocks Morning Wk 5)' : 'Building Gym · Post-Shift'
           });
-          cursor += isLow ? 65 : 85;
+          cursor += 50;
         } else {
           blocks.push({
             time: cursor,
@@ -1049,37 +1080,54 @@
         });
         cursor += socialFlex ? 10 : (isLow ? 25 : 40);
       } else {
-        // Day Off
-        blocks.push({
-          time: cursor,
-          title: socialFlex ? 'Japanese Micro-Streak (10m) + Quick Meal 1' : `Japanese Study (${state.priorities.japanese.targetMins}m) + Quick Meal 1`,
-          subtitle: `JLPT ${state.jpTrack.jlptLevel} focus · Language games & apps`,
-          tag: socialFlex ? 'MICRO' : 'JAPANESE',
-          accent: 'teal'
-        });
-        cursor += (socialFlex ? 15 : state.priorities.japanese.targetMins) + 20;
-
-        if (wakeMins > 9 * 60 + 15) {
-          blocks.push({
-            time: cursor,
-            title: socialFlex ? 'HTML Coding Micro-Streak (10m)' : `HTML Coding (${state.priorities.coding.targetMins}m)`,
-            subtitle: activeCode,
-            tag: socialFlex ? 'MICRO' : 'CODE',
-            accent: 'indigo'
-          });
-          cursor += (socialFlex ? 15 : state.priorities.coding.targetMins) + 10;
-        }
-
+        // DAY OFF: Building Gym + Easy Run FIRST THING IN THE MORNING when Gym ON
         if (gymOn) {
           blocks.push({
             time: cursor,
             title: `Gym (Full Body ${state.fitness.selectedSplit}) + Easy Zone 2 Run`,
-            subtitle: 'Lift fresh → quick carbs → easy run · Shake + 5g Creatine after',
+            subtitle: 'Lift fresh downstairs → quick carbs → easy conversational run',
             tag: 'FITNESS',
+            accent: 'matcha',
+            gymNote: 'Building Gym · Morning (Empty)'
+          });
+          cursor += isLow ? 75 : 90;
+
+          blocks.push({
+            time: cursor,
+            title: 'Quick Meal 1 + Protein Shake & 5g Creatine',
+            subtitle: 'Shower upstairs & refuel (30–35g protein + shake with milk)',
+            tag: 'FUEL',
             accent: 'matcha'
           });
-          cursor += 95;
+          cursor += 25;
+        } else {
+          blocks.push({
+            time: cursor,
+            title: 'Quick Meal 1 (30–35g Protein)',
+            subtitle: 'Recovery Day Off — keep protein high so muscle grows',
+            tag: 'FUEL',
+            accent: 'matcha'
+          });
+          cursor += 20;
         }
+
+        blocks.push({
+          time: cursor,
+          title: socialFlex ? 'Japanese Micro-Streak (10m)' : `Japanese Study (${state.priorities.japanese.targetMins}m)`,
+          subtitle: `JLPT ${state.jpTrack.jlptLevel} focus · Language games & apps`,
+          tag: socialFlex ? 'MICRO' : 'JAPANESE',
+          accent: 'teal'
+        });
+        cursor += (socialFlex ? 15 : state.priorities.japanese.targetMins) + 10;
+
+        blocks.push({
+          time: cursor,
+          title: socialFlex ? 'HTML Coding Micro-Streak (10m)' : `HTML Coding (${state.priorities.coding.targetMins}m)`,
+          subtitle: activeCode,
+          tag: socialFlex ? 'MICRO' : 'CODE',
+          accent: 'indigo'
+        });
+        cursor += (socialFlex ? 15 : state.priorities.coding.targetMins) + 10;
 
         const portMins = isLow ? 45 : (isHigh ? state.priorities.portfolio.targetMins + 20 : state.priorities.portfolio.targetMins);
         blocks.push({
@@ -1150,12 +1198,23 @@
       render();
     }
 
-    function togglePriority(key) {
-      const p = state.priorities[key];
-      p.doneToday = !p.doneToday;
-      p.streak = Math.max(0, p.streak + (p.doneToday ? 1 : -1));
+    function setSleepWeek(wk) {
+      state.sleepWeek = wk;
       saveState();
       render();
+      showToast(`Sleep Ramp: Week ${wk} (Wake ${formatMins(getWakeMins())})`);
+    }
+
+    function setGymTiming(mode) {
+      state.fitness.gymTiming = mode;
+      saveState();
+      render();
+      const labels = {
+        auto: 'Auto-Unlock Morning at Week 5',
+        morning: 'Always Morning (Building Gym)',
+        post: 'Post-Shift on Work Days'
+      };
+      showToast(`Gym Timing: ${labels[mode] || mode}`);
     }
 
     function toggleFuel(id) {
@@ -1649,6 +1708,12 @@
                       <span class="semi text-xs ${b.deferred ? 'strike' : ''}">${escapeHtml(b.title)}</span>
                       <span class="tag-badge c-${b.accent}">${b.tag}</span>
                     </div>
+                    ${b.gymBadge || b.gymNote ? `
+                      <div class="pill-row mt-1">
+                        ${b.gymBadge ? `<span class="tag-badge btn-matcha">★ ${escapeHtml(b.gymBadge)}</span>` : ''}
+                        ${b.gymNote ? `<span class="tag-badge" style="border:1px solid var(--matcha); color:var(--matcha); background:var(--paper);">${escapeHtml(b.gymNote)}</span>` : ''}
+                      </div>
+                    ` : ''}
                     <div class="text-xxs c-sepia mt-1">${escapeHtml(b.subtitle)}</div>
                   </div>
                 </div>
@@ -2157,6 +2222,11 @@
             <h2 class="card-title">Progressive Sleep Ramp</h2>
             <span class="mono text-xxs c-crimson bold">Wk ${state.sleepWeek} · Wake ${formatMins(getWakeMins())}</span>
           </div>
+          <div class="pill-row mb-2">
+            ${[1, 2, 3, 4, 5, 6].map(wk => `
+              <button onclick="setSleepWeek(${wk})" class="pill ${state.sleepWeek === wk ? 'active-crimson' : ''}">Wk ${wk}</button>
+            `).join('')}
+          </div>
           <div class="flex-between">
             <span class="text-xs">Weekly Earlier Step</span>
             <div class="pill-row">
@@ -2164,6 +2234,20 @@
                 <button onclick="setSleepStep(${m})" class="pill ${state.sleepStepMins === m ? 'active-crimson' : ''}">-${m}m/wk</button>
               `).join('')}
             </div>
+          </div>
+        </section>
+
+        <!-- Building Gym Timing -->
+        <section class="card bl-matcha">
+          <div class="card-header">
+            <h2 class="card-title">Building Gym Timing</h2>
+            <span class="card-sub">0m Travel · Work Days</span>
+          </div>
+          <div class="text-xs c-sepia mb-2">Days Off always place your lift + Easy Run first thing in the morning while the gym is empty.</div>
+          <div class="pill-row">
+            <button onclick="setGymTiming('auto')" class="pill ${(state.fitness.gymTiming || 'auto') === 'auto' ? 'active-matcha' : ''}">Auto-Unlock Wk 5 (≤08:45)</button>
+            <button onclick="setGymTiming('morning')" class="pill ${state.fitness.gymTiming === 'morning' ? 'active-matcha' : ''}">Always Morning</button>
+            <button onclick="setGymTiming('post')" class="pill ${state.fitness.gymTiming === 'post' ? 'active-matcha' : ''}">Post-Shift on Work Days</button>
           </div>
         </section>
 
